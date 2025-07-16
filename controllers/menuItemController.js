@@ -46,45 +46,142 @@ exports.getMenuItemById = async (req, res) => {
   }
 };
 
-// Get menu items by source (restaurant or chef)
+// Get menu items by source (restaurant or chef) with filtering
 exports.getMenuItemsBySource = async (req, res) => {
   try {
     const { sourceId } = req.params;
     const sourceType = req.path.includes('/restaurant/') ? 'restaurant' : 'chef';
+    const { 
+      isVeg, 
+      minPrice, 
+      maxPrice, 
+      categoryId,
+      search,
+      sort = 'popularity', // Default sort by popularity
+      page = 1,
+      limit = 20
+    } = req.query;
     
     if (!mongoose.Types.ObjectId.isValid(sourceId)) {
       return res.status(400).json({ message: `Invalid ${sourceType} ID format` });
     }
     
-    // Determine which field to filter on based on source type
+    // Build match conditions
     const filterField = sourceType === 'restaurant' ? 'restaurantId' : 'chefId';
+    const match = { 
+      [filterField]: new mongoose.Types.ObjectId(sourceId),
+      isAvailable: true
+    };
     
-    // Find all menu items for this source
-    const menuItems = await MenuItem.aggregate([
-      { $match: { [filterField]: new mongoose.Types.ObjectId(sourceId) } },
-      { $sort: { category: 1, name: 1 } }, // Sort by category, then name
+    // Apply filters
+    if (isVeg === 'true') match.isVeg = true;
+    if (isVeg === 'false') match.isVeg = false;
+    
+    if (minPrice && !isNaN(minPrice)) match.price = { $gte: Number(minPrice) };
+    if (maxPrice && !isNaN(maxPrice)) {
+      if (match.price) match.price.$lte = Number(maxPrice);
+      else match.price = { $lte: Number(maxPrice) };
+    }
+    
+    if (categoryId && mongoose.Types.ObjectId.isValid(categoryId)) {
+      match.category = new mongoose.Types.ObjectId(categoryId);
+    }
+    
+    if (search) {
+      match.$or = [
+        { name: { $regex: search, $options: 'i' } },
+        { description: { $regex: search, $options: 'i' } },
+        { tags: { $in: [new RegExp(search, 'i')] } }
+      ];
+    }
+    
+    // Determine sort field
+    let sortField = {};
+    switch (sort) {
+      case 'price_asc':
+        sortField = { price: 1 };
+        break;
+      case 'price_desc':
+        sortField = { price: -1 };
+        break;
+      case 'rating':
+        sortField = { 'rating.average': -1 };
+        break;
+      case 'newest':
+        sortField = { createdAt: -1 };
+        break;
+      case 'popularity':
+      default:
+        sortField = { 'popularity.orderCount': -1 };
+        break;
+    }
+    
+    // First get all categories with their items
+    const categories = await Category.find({ 
+      [filterField]: sourceId,
+      isActive: true 
+    }).sort({ displayOrder: 1 });
+    
+    const categoryIds = categories.map(cat => cat._id);
+    
+    // If filtering by categoryId, ensure it's a valid category for this source
+    if (categoryId && !categoryIds.some(id => id.toString() === categoryId)) {
+      return res.status(400).json({ message: "Invalid category for this source" });
+    }
+    
+    // Find menu items by categories
+    const pipeline = [
+      { $match: match },
+      { 
+        $lookup: {
+          from: 'categories',
+          localField: 'category',
+          foreignField: '_id',
+          as: 'categoryDetails'
+        }
+      },
+      { $unwind: { path: '$categoryDetails', preserveNullAndEmptyArrays: true } },
+      {
+        $sort: {
+          'categoryDetails.displayOrder': 1,
+          ...sortField,
+          displayOrder: 1,
+          name: 1
+        }
+      },
       {
         $group: {
           _id: "$category",
+          categoryName: { $first: "$categoryDetails.name" },
+          displayOrder: { $first: "$categoryDetails.displayOrder" },
           items: { $push: "$$ROOT" }
         }
       },
-      { $sort: { _id: 1 } } // Sort categories alphabetically
-    ]);
+      { $sort: { displayOrder: 1, categoryName: 1 } }
+    ];
     
-    if (menuItems.length === 0) {
-      return res.status(200).json({ 
-        message: `No menu items found for this ${sourceType}`,
-        menuItems: []
-      });
-    }
+    // Execute the aggregation
+    const menuByCategory = await MenuItem.aggregate(pipeline);
     
     // Get source details
     const sourceModel = sourceType === 'restaurant' ? Restaurant : Chef;
     const source = await sourceModel.findById(sourceId).select('name kitchenName profilePicture rating');
     const sourceName = sourceType === 'restaurant' ? source.name : `${source.name} (${source.kitchenName})`;
     
-    res.status(200).json({ 
+    // Format response with categories that have items
+    const formattedCategories = menuByCategory.map(category => {
+      return {
+        _id: category._id,
+        name: category.categoryName,
+        items: category.items.map(item => {
+          // Clean up each item by removing categoryDetails
+          const { categoryDetails, ...cleanItem } = item;
+          return cleanItem;
+        })
+      };
+    });
+    
+    res.status(200).json({
       source: {
         _id: sourceId,
         name: sourceName,
@@ -92,9 +189,9 @@ exports.getMenuItemsBySource = async (req, res) => {
         rating: source.rating,
         type: sourceType
       },
-      menuItems,
-      totalCategories: menuItems.length,
-      totalItems: menuItems.reduce((acc, category) => acc + category.items.length, 0)
+      categories: formattedCategories,
+      totalCategories: formattedCategories.length,
+      totalItems: formattedCategories.reduce((acc, category) => acc + category.items.length, 0)
     });
   } catch (err) {
     console.error(`Error fetching menu items:`, err);
@@ -210,5 +307,211 @@ exports.rateMenuItem = async (req, res) => {
   } catch (err) {
     console.error('Error rating menu items:', err);
     res.status(500).json({ message: 'Failed to rate menu items', error: err.message });
+  }
+};
+
+// Create a new menu item
+exports.createMenuItem = async (req, res) => {
+  try {
+    const { 
+      name, descriptionText, formatting, price, isVeg, category, 
+      restaurantId, chefId, keyIngredients, allergens, 
+      oilType, customizationOptions, preparationTime, 
+      tags, nutritionInfo, photos
+    } = req.body;
+
+    if (!name || !descriptionText || !price || isVeg === undefined || !category) {
+      return res.status(400).json({ 
+        message: "Required fields missing: name, descriptionText, price, isVeg, and category are required" 
+      });
+    }
+
+    if ((!restaurantId && !chefId) || (restaurantId && chefId)) {
+      return res.status(400).json({ 
+        message: "Either restaurantId or chefId must be provided, but not both" 
+      });
+    }
+
+    const newMenuItem = new MenuItem({
+      name,
+      description: {
+        text: descriptionText,
+        formatting: formatting || "PlainText"
+      },
+      price,
+      isVeg,
+      category,
+      restaurantId: restaurantId || undefined,
+      chefId: chefId || undefined,
+      keyIngredients: keyIngredients || [],
+      allergens: allergens || [],
+      oilType: oilType || "No oil used",
+      customizationOptions: customizationOptions || {},
+      preparationTime: preparationTime || 30,
+      tags: tags || [],
+      nutritionInfo: nutritionInfo || {},
+      photos: photos || { main: "", additional: [] }
+    });
+
+    await newMenuItem.save();
+
+    res.status(201).json({ 
+      message: "Menu item created successfully", 
+      menuItem: newMenuItem 
+    });
+  } catch (err) {
+    console.error('Error creating menu item:', err);
+    res.status(500).json({ message: "Failed to create menu item", error: err.message });
+  }
+};
+
+// Update a menu item
+exports.updateMenuItem = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const updateData = req.body;
+    
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ message: "Invalid menu item ID format" });
+    }
+    
+    // Prevent changing both restaurantId and chefId
+    if (updateData.restaurantId && updateData.chefId) {
+      return res.status(400).json({ 
+        message: "Cannot update both restaurantId and chefId" 
+      });
+    }
+    
+    const updatedMenuItem = await MenuItem.findByIdAndUpdate(
+      id,
+      { $set: updateData },
+      { new: true, runValidators: true }
+    );
+    
+    if (!updatedMenuItem) {
+      return res.status(404).json({ message: "Menu item not found" });
+    }
+    
+    res.status(200).json({ 
+      message: "Menu item updated successfully", 
+      menuItem: updatedMenuItem 
+    });
+  } catch (err) {
+    console.error('Error updating menu item:', err);
+    res.status(500).json({ message: "Failed to update menu item", error: err.message });
+  }
+};
+
+// Delete a menu item
+exports.deleteMenuItem = async (req, res) => {
+  try {
+    const { id } = req.params;
+    
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ message: "Invalid menu item ID format" });
+    }
+    
+    const deletedMenuItem = await MenuItem.findByIdAndDelete(id);
+    
+    if (!deletedMenuItem) {
+      return res.status(404).json({ message: "Menu item not found" });
+    }
+    
+    res.status(200).json({ 
+      message: "Menu item deleted successfully" 
+    });
+  } catch (err) {
+    console.error('Error deleting menu item:', err);
+    res.status(500).json({ message: "Failed to delete menu item", error: err.message });
+  }
+};
+
+// Upload photos for a menu item
+exports.uploadMenuItemPhotos = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ message: "Invalid menu item ID format" });
+    }
+
+    if (!req.files || req.files.length === 0) {
+      return res.status(400).json({ message: "No files uploaded" });
+    }
+
+    // Get uploaded file URLs from Cloudinary
+    const uploadedPhotos = req.files.map(file => file.path);
+
+    // Get the menu item
+    const menuItem = await MenuItem.findById(id);
+    if (!menuItem) {
+      return res.status(404).json({ message: "Menu item not found" });
+    }
+
+    // First photo becomes main if no main exists
+    if (!menuItem.photos.main && uploadedPhotos.length > 0) {
+      menuItem.photos.main = uploadedPhotos[0];
+      // Remove it from the array to avoid duplication
+      uploadedPhotos.shift();
+    }
+
+    // Add remaining photos to additional array
+    if (uploadedPhotos.length > 0) {
+      menuItem.photos.additional = [
+        ...(menuItem.photos.additional || []),
+        ...uploadedPhotos
+      ];
+    }
+
+    await menuItem.save();
+
+    res.status(200).json({
+      message: "Photos uploaded successfully",
+      photos: menuItem.photos
+    });
+  } catch (err) {
+    console.error('Error uploading photos:', err);
+    res.status(500).json({ message: "Failed to upload photos", error: err.message });
+  }
+};
+
+// Update description of a menu item
+exports.updateDescription = async (req, res) => {
+  const { id } = req.params;
+  const { text, formatting } = req.body;
+
+  try {
+    const menuItem = await MenuItem.findById(id);
+    if (!menuItem) {
+      return res.status(404).json({ message: "Menu item not found" });
+    }
+
+    menuItem.description = {
+      text: text || menuItem.description.text,
+      formatting: formatting || menuItem.description.formatting
+    };
+
+    await menuItem.save();
+    res.status(200).json({ message: "Description updated successfully", description: menuItem.description });
+  } catch (err) {
+    console.error("Error updating description:", err);
+    res.status(500).json({ message: "Failed to update description", error: err.message });
+  }
+};
+
+// Preview description of a menu item
+exports.previewDescription = async (req, res) => {
+  const { id } = req.params;
+
+  try {
+    const menuItem = await MenuItem.findById(id).select('description');
+    if (!menuItem) {
+      return res.status(404).json({ message: "Menu item not found" });
+    }
+
+    res.status(200).json({ description: menuItem.description });
+  } catch (err) {
+    console.error("Error fetching description preview:", err);
+    res.status(500).json({ message: "Failed to fetch description preview", error: err.message });
   }
 };

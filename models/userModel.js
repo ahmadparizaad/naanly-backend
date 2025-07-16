@@ -98,7 +98,29 @@ const userSchema = new mongoose.Schema({
   favoriteMealBoxes: [{
     type: mongoose.Schema.Types.ObjectId,
     ref: 'MealBox'
-  }]
+  }],
+  role: {
+    type: String,
+    enum: ['user', 'admin', 'chef', 'restaurant'],
+    default: 'user'
+  },
+  password: {
+    type: String,
+    // Only required for admin and staff users
+    required: function() {
+      return this.role === 'admin' || this.role === 'restaurant' || this.role === 'chef';
+    },
+    //select: false  // Don't return password by default in queries
+  },
+  lastActive: {
+    type: Date,
+    default: Date.now
+  },
+  notificationPreferences: {
+    orderUpdates: { type: Boolean, default: true },
+    promotions: { type: Boolean, default: true },
+    newItems: { type: Boolean, default: true }
+  },
 }, {
   timestamps: true,
 });

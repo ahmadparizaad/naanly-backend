@@ -1,21 +1,24 @@
 const express = require('express');
 const router = express.Router();
+const { protect, authorizeVendor } = require('../middlewares/authMiddleware');
 const menuItemController = require('../controllers/menuItemController');
+const uploadMenuItemPhoto = require('../middlewares/uploadMenuItemPhoto');
 
-// Get filtered menu items
-//router.get('/', menuItemController.getMenuItems);
-
-// Get menu items by restaurant or chef (using same controller)
+// Public routes
 router.get('/restaurant/:sourceId', menuItemController.getMenuItemsBySource);
 router.get('/chef/:sourceId', menuItemController.getMenuItemsBySource);
-
-// Get menu item details by ID
 router.get('/:id', menuItemController.getMenuItemById);
-
-// Get similar menu items
 router.get('/:id/similar', menuItemController.getSimilarMenuItems);
 
-// Rate a menu item
-router.post('/rate', menuItemController.rateMenuItem);
+// Protected routes for users
+router.post('/rate', protect, menuItemController.rateMenuItem);
+
+// Protected routes for vendors
+router.post('/', protect, authorizeVendor, menuItemController.createMenuItem);
+router.put('/:id', protect, authorizeVendor, menuItemController.updateMenuItem);
+router.delete('/:id', protect, authorizeVendor, menuItemController.deleteMenuItem);
+router.post('/:id/photos', protect, authorizeVendor, uploadMenuItemPhoto.array('photos', 5), menuItemController.uploadMenuItemPhotos);
+router.put('/:id/description', protect, authorizeVendor, menuItemController.updateDescription);
+router.get('/:id/description/preview', protect, authorizeVendor, menuItemController.previewDescription);
 
 module.exports = router;

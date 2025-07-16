@@ -7,7 +7,10 @@ const mongoose = require('mongoose');
 exports.getAllChefs = async (req, res) => {
   try {
     const chefs = await Chef.find({ isActive: true });
-    res.json(chefs);
+    res.json({
+      message: "Success",
+      data: chefs
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -17,12 +20,14 @@ exports.getAllChefs = async (req, res) => {
 exports.getChefById = async (req, res) => {
   try {
     const { id } = req.params;
-    const chef = await Chef.findById(id);
-    
+    const chef = await Chef.findById(id).select(
+      "chefId name kitchenName bio specialities cuisines isVegOnly eatingPreference experience rating totalRatings sales verification profilePicture coverPhoto kitchenImages location serviceArea availability filters isActive leadTime joinedOn contactInfo socialMedia responseTime requestSettings"
+    );
+
     if (!chef) {
       return res.status(404).json({ message: "Chef not found" });
     }
-    
+
     res.json(chef);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -112,11 +117,16 @@ exports.getChefsNearby = async (req, res) => {
 exports.getChefMenu = async (req, res) => {
   try {
     const { id } = req.params;
-    
+
     // Use MenuItem model to get all menu items for this chef
-    const menu = await MenuItem.find({ chefId: id });
-    
-    res.json(menu);
+    const menu = await MenuItem.find({ chefId: id }).select(
+      "name description price isVeg photo tags keyIngredients rating"
+    );
+
+    res.json({
+      message: "Success",
+      data: menu
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -126,10 +136,10 @@ exports.getChefMenu = async (req, res) => {
 exports.getChefPreferences = async (req, res) => {
   try {
     const { id } = req.params;
-    const chef = await Chef.findById(id, 'eatingPreference isVegOnly cuisines specialDiets');
-    
-    if (!chef) return res.status(404).json({ error: 'Chef not found' });
-    
+    const chef = await Chef.findById(id).select("eatingPreference isVegOnly cuisines specialDiets");
+
+    if (!chef) return res.status(404).json({ error: "Chef not found" });
+
     res.json(chef);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -255,12 +265,22 @@ exports.addChef = async (req, res) => {
 exports.addChefMenuItem = async (req, res) => {
   try {
     const { id } = req.params; // chefId from URL
+
+    // Validate required fields
+    const requiredFields = ["name", "description", "price", "isVeg", "tags", "keyIngredients"];
+    for (const field of requiredFields) {
+      if (!req.body[field]) {
+        return res.status(400).json({ error: `${field} is required` });
+      }
+    }
+
     // Attach chefId to the menu item
     const menuItemData = {
       ...req.body,
       chefId: id,
       restaurantId: null // Ensure this isn't a restaurant item
     };
+
     // Parse JSON fields if sent as text in form-data
     if (menuItemData.keyIngredients && typeof menuItemData.keyIngredients === 'string') {
       try { menuItemData.keyIngredients = JSON.parse(menuItemData.keyIngredients); } catch {}
@@ -283,10 +303,12 @@ exports.addChefMenuItem = async (req, res) => {
     if (menuItemData.popularity && typeof menuItemData.popularity === 'string') {
       try { menuItemData.popularity = JSON.parse(menuItemData.popularity); } catch {}
     }
+
     // If a file is uploaded, set the photo field
     if (req.file && req.file.path) {
       menuItemData.photo = req.file.path;
     }
+
     const menuItem = new MenuItem(menuItemData);
     await menuItem.save();
     res.status(201).json(menuItem);
@@ -299,37 +321,45 @@ exports.addChefMenuItem = async (req, res) => {
 exports.addMealBox = async (req, res) => {
   try {
     const { id: chefId } = req.params; // Chef ID from URL
-    
+
+    // Validate required fields
+    const requiredFields = ["name", "description", "price", "dishes", "tags"];
+    for (const field of requiredFields) {
+      if (!req.body[field]) {
+        return res.status(400).json({ error: `${field} is required` });
+      }
+    }
+
     // Check if chef exists
     const chef = await Chef.findById(chefId);
     if (!chef) {
       return res.status(404).json({ message: "Chef not found" });
     }
-    
+
     // Parse the request body
     let mealBoxData = {
       ...req.body,
       chefId
     };
-    
+
     // Handle nested JSON objects if they're sent as strings
     if (mealBoxData.dishes && typeof mealBoxData.dishes === 'string') {
       try { mealBoxData.dishes = JSON.parse(mealBoxData.dishes); } catch {}
     }
-    
+
     if (mealBoxData.customizationOptions && typeof mealBoxData.customizationOptions === 'string') {
       try { mealBoxData.customizationOptions = JSON.parse(mealBoxData.customizationOptions); } catch {}
     }
-    
+
     if (mealBoxData.tags && typeof mealBoxData.tags === 'string') {
       try { mealBoxData.tags = JSON.parse(mealBoxData.tags); } catch {}
     }
-    
+
     // If a photo was uploaded
     if (req.file && req.file.path) {
       mealBoxData.photo = req.file.path;
     }
-    
+
     // Validate that all menu items exist and belong to this chef
     if (mealBoxData.dishes && Array.isArray(mealBoxData.dishes)) {
       const menuItemIds = mealBoxData.dishes.map(dish => dish.menuItem);
@@ -337,25 +367,25 @@ exports.addMealBox = async (req, res) => {
         _id: { $in: menuItemIds },
         chefId
       });
-      
+
       if (menuItems.length !== menuItemIds.length) {
         return res.status(400).json({ 
           message: "One or more menu items don't exist or don't belong to this chef"
         });
       }
-      
+
       // Determine if the meal box is vegetarian based on the menu items
       const allVeg = menuItems.every(item => item.isVeg === true);
       mealBoxData.isVeg = allVeg;
     }
-    
+
     const mealBox = new MealBox(mealBoxData);
     await mealBox.save();
-    
+
     // Populate the dishes with full menu item details for the response
     const populatedMealBox = await MealBox.findById(mealBox._id)
       .populate('dishes.menuItem', 'name description price isVeg photo');
-    
+
     res.status(201).json(populatedMealBox);
   } catch (err) {
     console.error("Error creating meal box:", err);
@@ -367,11 +397,24 @@ exports.addMealBox = async (req, res) => {
 exports.getChefMealBoxes = async (req, res) => {
   try {
     const { id: chefId } = req.params;
-    
+
+    // Validate chef existence
+    const chef = await Chef.findById(chefId);
+    if (!chef) {
+      return res.status(404).json({ message: "Chef not found" });
+    }
+
     const mealBoxes = await MealBox.find({ chefId, isActive: true })
-      .populate('dishes.menuItem', 'name description price isVeg photo');
-    
-    res.status(200).json(mealBoxes);
+      .populate('dishes.menuItem', 'name description price isVeg photo tags keyIngredients');
+
+    if (!mealBoxes.length) {
+      return res.status(404).json({ message: "No meal boxes found for this chef" });
+    }
+
+    res.status(200).json({
+      message: "Success",
+      data: mealBoxes
+    });
   } catch (err) {
     console.error("Error fetching chef's meal boxes:", err);
     res.status(500).json({ message: "Failed to fetch meal boxes", error: err.message });
@@ -382,26 +425,34 @@ exports.getChefMealBoxes = async (req, res) => {
 exports.addCombo = async (req, res) => {
   try {
     const { id: chefId } = req.params;
-    
+
+    // Validate required fields
+    const requiredFields = ["name", "price", "items"];
+    for (const field of requiredFields) {
+      if (!req.body[field]) {
+        return res.status(400).json({ error: `${field} is required` });
+      }
+    }
+
     // Check if chef exists
     const chef = await Chef.findById(chefId);
     if (!chef) {
       return res.status(404).json({ message: "Chef not found" });
     }
-    
+
     // Parse the request body
     let comboData = { ...req.body };
-    
+
     // Handle nested JSON objects if they're sent as strings
     if (comboData.items && typeof comboData.items === 'string') {
       try { comboData.items = JSON.parse(comboData.items); } catch {}
     }
-    
+
     // If a photo was uploaded
     if (req.file && req.file.path) {
       comboData.photo = req.file.path;
     }
-    
+
     // Validate that all menu items exist and belong to this chef
     if (comboData.items && Array.isArray(comboData.items)) {
       const menuItemIds = comboData.items.map(item => item.menuItemId);
@@ -409,25 +460,25 @@ exports.addCombo = async (req, res) => {
         _id: { $in: menuItemIds },
         chefId
       });
-      
+
       if (menuItems.length !== menuItemIds.length) {
         return res.status(400).json({ 
           message: "One or more menu items don't exist or don't belong to this chef"
         });
       }
-      
+
       // Determine if the combo is vegetarian based on the menu items
       const allVeg = menuItems.every(item => item.isVeg === true);
       comboData.isVeg = allVeg;
     }
-    
+
     // Add combo to chef
     chef.combos.push(comboData);
     await chef.save();
-    
+
     // Get the newly added combo
     const newCombo = chef.combos[chef.combos.length - 1];
-    
+
     res.status(201).json({
       message: "Combo added successfully",
       combo: {
@@ -449,15 +500,13 @@ exports.addCombo = async (req, res) => {
 exports.getCombos = async (req, res) => {
   try {
     const { id: chefId } = req.params;
-    
-    const chef = await Chef.findById(chefId)
-      .select('combos')
-      .populate('combos.items.menuItemId', 'name photo price isVeg');
-    
+
+    // Validate chef existence
+    const chef = await Chef.findById(chefId).select('combos').populate('combos.items.menuItemId', 'name photo price isVeg tags keyIngredients');
     if (!chef) {
       return res.status(404).json({ message: "Chef not found" });
     }
-    
+
     // Filter active combos and format response
     const combos = chef.combos
       .filter(combo => combo.isActive)
@@ -474,11 +523,20 @@ exports.getCombos = async (req, res) => {
           quantity: item.quantity,
           price: item.menuItemId.price,
           isVeg: item.menuItemId.isVeg,
-          photo: item.menuItemId.photo || ""
+          photo: item.menuItemId.photo || "",
+          tags: item.menuItemId.tags,
+          keyIngredients: item.menuItemId.keyIngredients
         }))
       }));
-    
-    res.status(200).json({ combos });
+
+    if (!combos.length) {
+      return res.status(404).json({ message: "No combos found for this chef" });
+    }
+
+    res.status(200).json({
+      message: "Success",
+      data: combos
+    });
   } catch (err) {
     console.error("Error fetching combos:", err);
     res.status(500).json({ message: "Failed to fetch combos", error: err.message });
@@ -490,36 +548,44 @@ exports.updateCombo = async (req, res) => {
   try {
     const { id: chefId, comboId } = req.params;
     const updateData = { ...req.body };
-    
+
+    // Validate required fields
+    const requiredFields = ["name", "price", "items"];
+    for (const field of requiredFields) {
+      if (!updateData[field]) {
+        return res.status(400).json({ error: `${field} is required` });
+      }
+    }
+
     // If a photo was uploaded
     if (req.file && req.file.path) {
       updateData.photo = req.file.path;
     }
-    
+
     // Handle nested JSON objects if they're sent as strings
     if (updateData.items && typeof updateData.items === 'string') {
       try { updateData.items = JSON.parse(updateData.items); } catch {}
     }
-    
+
     // Find the chef
     const chef = await Chef.findById(chefId);
     if (!chef) {
       return res.status(404).json({ message: "Chef not found" });
     }
-    
+
     // Find combo index
     const comboIndex = chef.combos.findIndex(combo => combo._id.toString() === comboId);
     if (comboIndex === -1) {
       return res.status(404).json({ message: "Combo not found" });
     }
-    
+
     // Update combo fields
     Object.keys(updateData).forEach(key => {
       if (key !== 'items') { // Handle items separately
         chef.combos[comboIndex][key] = updateData[key];
       }
     });
-    
+
     // Update items if provided
     if (updateData.items && Array.isArray(updateData.items)) {
       // Validate items
@@ -559,16 +625,23 @@ exports.updateCombo = async (req, res) => {
 exports.deleteCombo = async (req, res) => {
   try {
     const { id: chefId, comboId } = req.params;
-    
-    const result = await Chef.updateOne(
-      { _id: chefId, "combos._id": comboId },
-      { $set: { "combos.$.isActive": false } }
-    );
-    
-    if (result.matchedCount === 0) {
-      return res.status(404).json({ message: "Chef or combo not found" });
+
+    // Validate chef existence
+    const chef = await Chef.findById(chefId);
+    if (!chef) {
+      return res.status(404).json({ message: "Chef not found" });
     }
-    
+
+    // Validate combo existence
+    const comboIndex = chef.combos.findIndex(combo => combo._id.toString() === comboId);
+    if (comboIndex === -1) {
+      return res.status(404).json({ message: "Combo not found" });
+    }
+
+    // Soft delete combo by setting isActive to false
+    chef.combos[comboIndex].isActive = false;
+    await chef.save();
+
     res.status(200).json({ message: "Combo deleted successfully" });
   } catch (err) {
     console.error("Error deleting combo:", err);

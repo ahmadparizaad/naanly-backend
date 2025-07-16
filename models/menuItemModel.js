@@ -1,6 +1,5 @@
 const mongoose = require('mongoose');
 
-// Global MenuItem schema with restaurantId or chefId reference
 const menuItemSchema = new mongoose.Schema({
   restaurantId: {
     type: mongoose.Schema.Types.ObjectId,
@@ -15,8 +14,14 @@ const menuItemSchema = new mongoose.Schema({
     required: true
   },
   description: {
-    type: String,
-    required: true
+    text: {
+      type: String,
+      required: true
+    },
+    formatting: {
+      type: String, // e.g., "HTML", "Markdown"
+      default: "PlainText"
+    }
   },
   price: {
     type: Number,
@@ -26,30 +31,27 @@ const menuItemSchema = new mongoose.Schema({
     type: Boolean,
     required: true
   },
-  category:{
-    type:String,
-    required:true
+  category: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Category',
+    required: true
   },
   tags: {
     type: [String],
     required: true
   },
-  // New fields for ingredients, allergens, and oil type
   keyIngredients: {
     type: [String],
     default: []
   },
   allergens: {
     type: [String],
-    //enum: ["Milk", "Eggs", "Fish", "Shellfish", "Tree nuts", "Peanuts", "Wheat", "Soybeans", "Sesame", "Mustard", "Celery", "Sulphites", "Lupin", "Molluscs"],
     default: []
   },
   oilType: {
     type: String,
-    //enum: ["Sunflower", "Olive", "Mustard", "Coconut", "Groundnut", "Sesame", "Rice bran", "Soybean", "Canola", "Ghee", "Butter", "No oil used"],
     default: "No oil used"
   },
-  // Customization options
   customizationOptions: {
     spiceLevel: {
       type: String,
@@ -77,30 +79,35 @@ const menuItemSchema = new mongoose.Schema({
     }
   },
   preparationTime: {
-    type: Number, // in minutes
+    type: Number,
     default: 30
   },
-  tags: [String],
-  // Nutrition information
+  photos: {
+    main: {
+      type: String,
+      default: ""
+    },
+    additional: [String]
+  },
   nutritionInfo: {
     calories: {
       type: Number,
       default: 0
     },
     protein: {
-      type: Number,  // in grams
+      type: Number,
       default: 0
     },
     carbs: {
-      type: Number,  // in grams
+      type: Number,
       default: 0
     },
     fat: {
-      type: Number,  // in grams
+      type: Number,
       default: 0
     },
     fiber: {
-      type: Number,  // in grams
+      type: Number,
       default: 0
     },
     servingSize: {
@@ -136,14 +143,6 @@ const menuItemSchema = new mongoose.Schema({
       default: null
     }
   },
-  photos: {
-  main: {
-    type: String,  // URL to the main photo
-    default: ""
-  },
-  additional: [String]  // Array of additional photo URLs
-},
-  // Rating information
   rating: {
     average: {
       type: Number,
@@ -157,7 +156,15 @@ const menuItemSchema = new mongoose.Schema({
   pairingSuggestions: [{
     type: mongoose.Schema.Types.ObjectId,
     ref: 'MenuItem'
-  }]
+  }],
+  isAvailable: {
+    type: Boolean,
+    default: true
+  },
+  displayOrder: {
+    type: Number,
+    default: 0
+  }
 }, {
   timestamps: true
 });
@@ -171,19 +178,50 @@ menuItemSchema.pre('validate', function(next) {
   }
 });
 
-// Virtual property to calculate total macros
-menuItemSchema.virtual('totalMacros').get(function() {
-  const nutrition = this.nutritionInfo || {};
-  return (nutrition.protein || 0) + (nutrition.carbs || 0) + (nutrition.fat || 0);
-});
+// Validate description content based on formatting
+menuItemSchema.pre('validate', function(next) {
+  if (this.description.formatting === "HTML") {
+    const htmlContent = this.description.text || '';
+    const maliciousPatterns = [
+      /<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/i,
+      /on\w+\s*=/i,
+      /javascript\s*:/i,
+      /<iframe\b[^<]*(?:(?!<\/iframe>)<[^<]*)*<\/iframe>/i,
+      /<object\b[^<]*(?:(?!<\/object>)<[^<]*)*<\/object>/i
+    ];
 
-// Add index for faster searches
-menuItemSchema.index({ restaurantId: 1 });
-menuItemSchema.index({ chefId: 1 });
-menuItemSchema.index({ isVeg: 1 });
-menuItemSchema.index({ category: 1 });
-menuItemSchema.index({ allergens: 1 }); // Index for allergen searches
-menuItemSchema.index({ keyIngredients: 1 }); // Index for ingredient searches
+    for (const pattern of maliciousPatterns) {
+      if (pattern.test(htmlContent)) {
+        return next(new Error('HTML content contains potentially malicious code'));
+      }
+    }
+  } else if (this.description.formatting === "Markdown") {
+    const markdownContent = this.description.text || '';
+    const maliciousHtmlPatterns = [
+      /<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/i,
+      /on\w+\s*=/i,
+      /javascript\s*:/i
+    ];
+
+    for (const pattern of maliciousHtmlPatterns) {
+      if (pattern.test(markdownContent)) {
+        return next(new Error('Markdown content contains potentially malicious HTML'));
+      }
+    }
+
+    const invalidMarkdownPatterns = [
+      /\[.*\]\s*\((?!https?:\/\/|mailto:|tel:|\/|#).*\)/i,
+      /\[.*\](?!\(.*\))/
+    ];
+
+    for (const pattern of invalidMarkdownPatterns) {
+      if (pattern.test(markdownContent)) {
+        return next(new Error('Markdown content contains syntax errors'));
+      }
+    }
+  }
+  next();
+});
 
 menuItemSchema.set('toJSON', { virtuals: true });
 menuItemSchema.set('toObject', { virtuals: true });

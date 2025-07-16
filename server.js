@@ -16,6 +16,9 @@ const chefRequestRoutes = require('./routes/chefRequestRoutes'); // Import chef 
 const ratingRoutes = require('./routes/ratingRoutes'); // Import rating routes
 const homeRoutes = require('./routes/homeRoutes'); // Import home routes
 const menuItemRoutes = require('./routes/menuItemRoutes'); // Import menu item routes
+const adminAuthRoutes = require('./routes/adminAuthRoutes'); // Import admin authentication routes
+const categoryRoutes = require('./routes/categoryRoutes'); // Import category routes
+const chatRoutes = require('./routes/chatRoutes'); // Import chat routes
 
 // Initialize express app
 const app = express();
@@ -40,6 +43,9 @@ app.use('/api/chef-requests', chefRequestRoutes); // Register chef request route
 app.use('/api/ratings', ratingRoutes); // Register rating routes
 app.use('/api/home', homeRoutes); // Register home routes
 app.use('/api/menu-items', menuItemRoutes); // Register menu item routes
+app.use('/api/admin/auth', adminAuthRoutes); // Register admin authentication routes
+app.use('/api/categories', categoryRoutes); // Register category routes
+app.use('/api/chat', chatRoutes); // Register chat routes
 
 // Root route
 app.get('/', (req, res) => {

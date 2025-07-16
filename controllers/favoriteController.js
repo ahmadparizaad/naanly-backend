@@ -102,6 +102,7 @@ exports.removeFromFavorites = async (req, res) => {
 // Get all favorites for a user
 exports.getAllFavorites = async (req, res) => {
   const userId = req.user.id;
+  const { page = 1, limit = 20, sortBy = 'dateAdded', order = 'desc' } = req.query;
 
   try {
     const user = await User.findById(userId)
@@ -119,9 +120,12 @@ exports.getAllFavorites = async (req, res) => {
     }
 
     // Sort by most recently added
-    const favorites = user.favorites.sort((a, b) => b.addedAt - a.addedAt);
+    let favorites = user.favorites.sort((a, b) => b.addedAt - a.addedAt);
 
-    res.status(200).json({ favorites });
+    // Paginate results
+    const paginatedFavorites = favorites.slice((page - 1) * limit, page * limit);
+
+    res.status(200).json({ favorites: paginatedFavorites });
   } catch (err) {
     console.error("Fetch favorites error:", err);
     res.status(500).json({ message: "Failed to fetch favorites" });

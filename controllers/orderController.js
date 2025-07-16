@@ -6,6 +6,7 @@ const Restaurant = require('../models/restaurantModel');
 const Rating = require('../models/ratingModel'); // Add this
 const PromoCode = require('../models/promoCodeModel'); // Import PromoCode model
 const { MenuItem } = require('../models/menuItemModel'); // Keep the named import
+const { emitOrderStatusUpdate } = require('../config/websocket');
 
 // Place a new order from cart
 exports.placeOrder = async (req, res) => {
@@ -412,29 +413,24 @@ exports.updateOrderStatus = async (req, res) => {
   const { status } = req.body;
 
   const validStatuses = ['preparing', 'out-for-delivery', 'delivered', 'cancelled'];
-  
+
   if (!validStatuses.includes(status)) {
     return res.status(400).json({ message: "Invalid status" });
   }
 
   try {
     const order = await Order.findById(orderId);
-    
+
     if (!order) {
       return res.status(404).json({ message: "Order not found" });
     }
 
-    // Prevent updates to delivered/cancelled orders
-    if (order.status === 'delivered' || order.status === 'cancelled') {
-      return res.status(400).json({ 
-        message: `Cannot update status for ${order.status} order` 
-      });
+    if (['delivered', 'cancelled'].includes(order.status)) {
+      return res.status(400).json({ message: `Cannot update status for ${order.status} order` });
     }
 
-    // Update status
     order.status = status;
-    
-    // If order is delivered and payment method was COD, update payment status
+
     if (status === 'delivered') {
       const payment = await Payment.findOne({ orderId });
       if (payment && payment.method === 'cod') {
@@ -445,6 +441,9 @@ exports.updateOrderStatus = async (req, res) => {
     }
 
     await order.save();
+
+    // Emit real-time status update
+    emitOrderStatusUpdate(order.userId, orderId, status);
 
     res.status(200).json({
       message: "Order status updated successfully",

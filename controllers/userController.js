@@ -363,13 +363,35 @@ exports.editProfile = (req, res) => {
     }
     
     const userId = req.user.id;
-    const { name, email } = req.body;
+    const { 
+      name, 
+      email, 
+      dietPreference, 
+      eatingPreference,
+      notificationPreferences 
+    } = req.body;
     
     try {
       // Build the update object with profile fields
       const updateData = {};
       if (name) updateData.name = name;
       if (email) updateData.email = email;
+      if (dietPreference) updateData.dietPreference = dietPreference;
+      if (eatingPreference) updateData.eatingPreference = eatingPreference;
+      
+      // Handle notification preferences if provided
+      if (notificationPreferences) {
+        updateData.notificationPreferences = {};
+        if (notificationPreferences.orderUpdates !== undefined) {
+          updateData.notificationPreferences.orderUpdates = notificationPreferences.orderUpdates;
+        }
+        if (notificationPreferences.promotions !== undefined) {
+          updateData.notificationPreferences.promotions = notificationPreferences.promotions;
+        }
+        if (notificationPreferences.newItems !== undefined) {
+          updateData.notificationPreferences.newItems = notificationPreferences.newItems;
+        }
+      }
       
       // If a file was uploaded, add the profilePicture field
       if (req.file) {
@@ -401,7 +423,8 @@ exports.editProfile = (req, res) => {
           email: updatedUser.email,
           profilePicture: updatedUser.profilePicture,
           dietPreference: updatedUser.dietPreference,
-          eatingPreference: updatedUser.eatingPreference
+          eatingPreference: updatedUser.eatingPreference,
+          notificationPreferences: updatedUser.notificationPreferences
         }
       });
     } catch (err) {
@@ -411,80 +434,61 @@ exports.editProfile = (req, res) => {
   });
 };
 
-exports.getDefaultAddress = async (req, res) => {
+// Add this new controller function for notification preferences
+exports.updateNotificationPreferences = async (req, res) => {
   const userId = req.user.id;
-
+  const { orderUpdates, promotions, newItems } = req.body;
+  
   try {
-    // Find the user's default address
-    const defaultAddress = await Address.findOne({ 
-      user: userId,
-      isDefault: true
-    });
-
-    // If no default address is found
-    if (!defaultAddress) {
-      // Try to get the first address
-      const firstAddress = await Address.findOne({ user: userId }).sort({ createdAt: 1 });
-      
-      if (!firstAddress) {
-        return res.status(404).json({ 
-          message: "No addresses found",
-          hasAddresses: false
-        });
-      }
-      
-      // Set the first address as default
-      firstAddress.isDefault = true;
-      await firstAddress.save();
-      
-      return res.status(200).json({
-        message: "Default address found (auto-selected)",
-        address: firstAddress
-      });
+    const updateData = { notificationPreferences: {} };
+    
+    if (orderUpdates !== undefined) {
+      updateData.notificationPreferences.orderUpdates = orderUpdates;
     }
-
+    if (promotions !== undefined) {
+      updateData.notificationPreferences.promotions = promotions;
+    }
+    if (newItems !== undefined) {
+      updateData.notificationPreferences.newItems = newItems;
+    }
+    
+    const updatedUser = await User.findByIdAndUpdate(
+      userId,
+      updateData,
+      { new: true }
+    );
+    
+    if (!updatedUser) {
+      return res.status(404).json({ message: "User not found" });
+    }
+    
     res.status(200).json({
-      message: "Default address found",
-      address: defaultAddress
+      message: "Notification preferences updated successfully",
+      notificationPreferences: updatedUser.notificationPreferences
     });
   } catch (err) {
-    console.error("Get default address error:", err);
-    res.status(500).json({ message: "Failed to fetch default address" });
+    console.error("Update notification preferences error:", err);
+    res.status(500).json({ message: "Failed to update notification preferences" });
   }
 };
 
-exports.setDefaultAddress = async (req, res) => {
+// Add this new controller function to get notification preferences
+exports.getNotificationPreferences = async (req, res) => {
   const userId = req.user.id;
-  const { addressId } = req.params;
-
+  
   try {
-    // First check if address exists and belongs to user
-    const address = await Address.findOne({
-      _id: addressId,
-      user: userId
-    });
-
-    if (!address) {
-      return res.status(404).json({ message: "Address not found or unauthorized" });
+    const user = await User.findById(userId).select('notificationPreferences');
+    
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
     }
-
-    // Unset any existing default address
-    await Address.updateMany(
-      { user: userId, isDefault: true },
-      { isDefault: false }
-    );
-
-    // Set the selected address as default
-    address.isDefault = true;
-    await address.save();
-
+    
     res.status(200).json({
-      message: "Default address updated successfully",
-      address
+      notificationPreferences: user.notificationPreferences
     });
   } catch (err) {
-    console.error("Set default address error:", err);
-    res.status(500).json({ message: "Failed to update default address" });
+    console.error("Get notification preferences error:", err);
+    res.status(500).json({ message: "Failed to get notification preferences" });
   }
 };
 

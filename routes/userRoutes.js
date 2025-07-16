@@ -14,7 +14,9 @@ const {
   editAddress,
   deleteAddress,
   getNanoPoints,
-  addBonusNanoPoints
+  addBonusNanoPoints,
+  updateNotificationPreferences,
+  getNotificationPreferences
 } = require('../controllers/userController');
 
 const router = express.Router();
@@ -42,5 +44,9 @@ router.get('/nano-points', protect, getNanoPoints);
 
 // Admin routes
 router.post('/add-bonus-points', protect, addBonusNanoPoints);
+
+// New routes for notification preferences
+router.put('/notification-preferences', protect, updateNotificationPreferences);
+router.get('/notification-preferences', protect, getNotificationPreferences);
 
 module.exports = router;

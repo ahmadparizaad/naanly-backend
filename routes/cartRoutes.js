@@ -6,7 +6,14 @@ const {
   getUserCarts,
   getCartById,
   updateCartItem,
-  clearCart
+  clearCart,
+  applyCoupon,
+  removeCoupon,
+  updateDeliveryAddress,
+  updateDeliveryTime,
+  updateTip,
+  redeemPoints,
+  updateDeliveryInstructions
 } = require('../controllers/cartController');
 
 const router = express.Router();
@@ -21,5 +28,14 @@ router.get('/', getUserCarts);
 router.get('/:cartId', getCartById);
 router.put('/update', updateCartItem);
 router.delete('/clear/:cartId', clearCart);
+
+// New routes based on Figma design
+router.post('/coupon/apply', applyCoupon);
+router.delete('/coupon/remove', removeCoupon);
+router.put('/address', updateDeliveryAddress);
+router.put('/delivery-time', updateDeliveryTime);
+router.put('/tip', updateTip);
+router.put('/redeem-points', redeemPoints);
+router.put('/instructions', updateDeliveryInstructions);
 
 module.exports = router;
