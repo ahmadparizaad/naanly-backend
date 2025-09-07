@@ -136,7 +136,9 @@ const orderSchema = new mongoose.Schema({
   nanoPointsEarned: {
     type: Number,
     default: 0
-  }
+  },
+  user: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  chef: { type: mongoose.Schema.Types.ObjectId, ref: 'Chef' }
 }, {
   timestamps: true
 });

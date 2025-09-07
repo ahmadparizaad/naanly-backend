@@ -12,38 +12,36 @@ const chefSchema = new mongoose.Schema({
   },
   name: { 
     type: String,
-    required: true,
-    index: true // for fast name search
+    required: false
   },
   kitchenName: {
     type: String,
-    required: true,
-    index: true
+    required: false
   },
   bio: {
     type: String,
-    required: true
+    required: false
   },
   specialities: {
     type: [String],
-    required: true
+    required: false
   },
   cuisines: {
     type: [String],
-    required: true
+    required: false
   },
   isVegOnly: {
     type: Boolean,
-    required: true
+    required: false
   },
   eatingPreference: {
     type: String,
     enum: ['pure-veg-only', 'veg-from-anywhere', 'vegetarian', 'non-vegetarian', 'vegetarian-fried'],
-    required: true
+    required: false
   },
   experience: {
     type: Number, // years of experience
-    required: true
+    required: false
   },
   rating: {
     type: Number,
@@ -111,14 +109,14 @@ const chefSchema = new mongoose.Schema({
       type: String,
       enum: ['Point'],
       default: 'Point',
-      required: true
+      required: false
     },
     coordinates: {
       type: [Number], // [lng, lat]
-      required: true,
+      required: false,
       validate: {
         validator: function (v) {
-          return v.length === 2 && v.every(Number.isFinite);
+          return Array.isArray(v) ? v.length === 2 && v.every(Number.isFinite) : true;
         },
         message: 'Coordinates must be an array of [lng, lat]'
       }
@@ -155,6 +153,11 @@ const chefSchema = new mongoose.Schema({
     type: Boolean,
     default: true
   },
+  isAvailable: {
+    type: Boolean,
+    default: true,
+    description: "Controls if chef is currently taking orders (ON/OFF toggle)"
+  },
   leadTime: {
     type: Number, // preparation time in minutes
     default: 60
@@ -164,92 +167,34 @@ const chefSchema = new mongoose.Schema({
     default: Date.now
   },
   contactInfo: {
-    phone: {
-      type: String,
-      required: true
-    },
-    email: {
-      type: String,
-      required: true
-    },
-    whatsapp: String
+    phone: { type: String, required: false, unique: true, sparse: true },
+    email: { type: String, required: false },
+    whatsapp: { type: String, required: false }
   },
-  socialMedia: {
-    instagram: String,
-    facebook: String,
-    website: String
+  documents: {
+    fssaiLicense: { type: String, required: false },
+    gstNumber: { type: String, required: false },
+    panDetails: { type: String, required: false },
+    panNumber: { type: String, required: false },
+    photoIdentity: { type: String, required: false },
+    statementOrPassbook: { type: String, required: false },
+    identityProof: { type: String, required: false },
+    addressProof: { type: String, required: false },
+    certifications: { type: [String], required: false },
+    foodHandlingLicense: { type: String, required: false }
   },
-  responseTime: {
-    type: Number,
-    default: 60, // Default 60 minutes
-    min: 5,
-    max: 1440, // Maximum 24 hours
-    description: "Expected response time in minutes"
+  accountDetails: {
+    accountName: { type: String, required: false },
+    accountNumber: { type: String, required: false },
+    ifscCode: { type: String, required: false }
   },
-  requestSettings: {
-    acceptsFoodRequests: {
-      type: Boolean,
-      default: true
-    },
-    acceptsRentalRequests: {
-      type: Boolean,
-      default: true
-    },
-    acceptsRecipeRequests: {
-      type: Boolean,
-      default: true
-    },
-    customMenu: [String], // List of special dishes available on request
-    rentalMinHours: {
-      type: Number,
-      default: 3
-    },
-    rentalMaxDistance: {
-      type: Number,
-      default: 25 // in km
-    }
-  },
-  combos: [{
-    name: {
-      type: String,
-      required: true
-    },
-    description: {
-      type: String,
-      //required: true
-    },
-    price: {
-      type: Number,
-      required: true
-    },
-    items: [{
-      menuItemId: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'MenuItem',
-        required: true
-      },
-      quantity: {
-        type: Number,
-        default: 1
-      }
-    }],
-    isVeg: {
-      type: Boolean,
-      default: true
-    },
-    photo: {
-      type: String,
-      default: ""
-    },
-    isActive: {
-      type: Boolean,
-      default: true
-    },
-    createdAt: {
-      type: Date,
-      default: Date.now
-    }
-  }]
+  menuFile: { type: String, required: false, default: "" },
+  description: { type: String, required: false },
+  pricing: { type: String, required: false },
+  dishInfo: { type: String, required: false },
+  eSignature: { type: String, required: false },
+  onboardingStatus: { type: String, required: false, default: 'Pending' },
+  agreementAccepted: { type: Boolean, required: false, default: false }
 }, {
   timestamps: true,
   // This ensures that MongoDB's ObjectId is always generated

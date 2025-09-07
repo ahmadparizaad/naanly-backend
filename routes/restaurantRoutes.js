@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const restaurantController = require('../controllers/restaurantController');
 const authMiddleware = require('../middlewares/authMiddleware');
-const { uploadMenuItemPhoto, uploadRestaurantPhotos } = require('../config/cloudinary'); // Add multer middleware import
+const { uploadMenuItemPhoto, uploadRestaurantPhotos } = require('../config/cloudinary');
 
 // Get all restaurants
 router.get('/', restaurantController.getRestaurants);

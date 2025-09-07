@@ -1,5 +1,36 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/userModel');
+const Chef = require('../models/chefModel');
+// Chef-specific protect middleware
+exports.protectChef = async (req, res, next) => {
+  try {
+    let token;
+    if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
+      token = req.headers.authorization.split(' ')[1];
+    }
+    if (!token) {
+      return res.status(401).json({ message: "Not authorized, no token" });
+    }
+    try {
+      // Verify token
+      const decoded = jwt.verify(token, process.env.JWT_SECRET);
+      // Get chef from token
+      const chef = await Chef.findById(decoded.id);
+      if (!chef) {
+        return res.status(401).json({ message: "Chef not found" });
+      }
+      req.user = chef;
+      req.user.role = 'chef';
+      next();
+    } catch (err) {
+      console.error("JWT verification error (chef):", err);
+      return res.status(401).json({ message: "Not authorized, token failed" });
+    }
+  } catch (err) {
+    console.error("Auth middleware error (chef):", err);
+    res.status(500).json({ message: "Server error in chef authentication" });
+  }
+};
 
 // Update the protect middleware to include role
 exports.protect = async (req, res, next) => {
@@ -124,5 +155,19 @@ exports.protectChefOrRestaurant = async (req, res, next) => {
   } catch (err) {
     console.error('Chef or Restaurant protection error:', err);
     res.status(500).json({ message: 'Server error in authentication' });
+  }
+};
+
+// Vendor authorization middleware (for restaurant and chef users)
+exports.authorizeVendor = async (req, res, next) => {
+  try {
+    if (req.user && (req.user.role === 'chef' || req.user.role === 'restaurant' || req.user.role === 'admin')) {
+      next();
+    } else {
+      res.status(403).json({ message: 'Access denied. Vendor privileges required.' });
+    }
+  } catch (err) {
+    console.error('Vendor authorization error:', err);
+    res.status(500).json({ message: 'Server error in authorization' });
   }
 };

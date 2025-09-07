@@ -1,279 +1,234 @@
-const Notification = require('../models/notificationModel');
+const notificationService = require('../services/notificationService');
 const User = require('../models/userModel');
 
-// Get all notifications for a user with pagination
-exports.getAllNotifications = async (req, res) => {
-  const userId = req.user.id;
-  const { page = 1, limit = 20 } = req.query;
-  const skip = (parseInt(page) - 1) * parseInt(limit);
-
+exports.updateFcmToken = async (req, res) => {
   try {
-    // Get notifications with pagination and populate sender info
-    const notifications = await Notification.find({ user: userId })
-      .populate('sender', 'name profilePicture')
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(parseInt(limit));
-
-    // Get total count for pagination info
-    const total = await Notification.countDocuments({ user: userId });
-
-    // Count unread notifications
-    const unreadCount = await Notification.countDocuments({ 
-      user: userId, 
-      isRead: false 
-    });
-
-    res.status(200).json({
-      notifications,
-      unreadCount,
-      pagination: {
-        total,
-        page: parseInt(page),
-        pages: Math.ceil(total / parseInt(limit)),
-        hasMore: skip + notifications.length < total
-      }
-    });
-  } catch (err) {
-    console.error("Get notifications error:", err);
-    res.status(500).json({ message: "Failed to fetch notifications" });
-  }
-};
-
-// Get unread notifications
-exports.getUnreadNotifications = async (req, res) => {
-  const userId = req.user.id;
-  const { page = 1, limit = 20 } = req.query;
-  const skip = (parseInt(page) - 1) * parseInt(limit);
-
-  try {
-    const notifications = await Notification.find({ 
-      user: userId,
-      isRead: false 
-    })
-      .populate('sender', 'name profilePicture')
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(parseInt(limit));
-
-    const total = await Notification.countDocuments({ 
-      user: userId,
-      isRead: false 
-    });
-
-    res.status(200).json({
-      notifications,
-      pagination: {
-        total,
-        page: parseInt(page),
-        pages: Math.ceil(total / parseInt(limit)),
-        hasMore: skip + notifications.length < total
-      }
-    });
-  } catch (err) {
-    console.error("Get unread notifications error:", err);
-    res.status(500).json({ message: "Failed to fetch unread notifications" });
-  }
-};
-
-// Get read notifications
-exports.getReadNotifications = async (req, res) => {
-  const userId = req.user.id;
-  const { page = 1, limit = 20 } = req.query;
-  const skip = (parseInt(page) - 1) * parseInt(limit);
-
-  try {
-    const notifications = await Notification.find({ 
-      user: userId,
-      isRead: true 
-    })
-      .populate('sender', 'name profilePicture')
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(parseInt(limit));
-
-    const total = await Notification.countDocuments({ 
-      user: userId,
-      isRead: true 
-    });
-
-    res.status(200).json({
-      notifications,
-      pagination: {
-        total,
-        page: parseInt(page),
-        pages: Math.ceil(total / parseInt(limit)),
-        hasMore: skip + notifications.length < total
-      }
-    });
-  } catch (err) {
-    console.error("Get read notifications error:", err);
-    res.status(500).json({ message: "Failed to fetch read notifications" });
-  }
-};
-
-// Mark a notification as read
-exports.markAsRead = async (req, res) => {
-  const userId = req.user.id;
-  const { notificationId } = req.params;
-
-  try {
-    const notification = await Notification.findOneAndUpdate(
-      { _id: notificationId, user: userId },
-      { isRead: true, readAt: new Date() },
-      { new: true }
-    ).populate('sender', 'name profilePicture');
-
-    if (!notification) {
-      return res.status(404).json({ message: "Notification not found" });
+    const userId = req.user.id;
+    const { token } = req.body;
+    if (!token) {
+      return res.status(400).json({ message: 'FCM token is required' });
     }
-
-    res.status(200).json({ 
-      message: "Notification marked as read",
-      notification 
+    await User.findByIdAndUpdate(userId, { 
+      fcmToken: token,
+      fcmTokenLastUpdated: new Date()
     });
-  } catch (err) {
-    console.error("Mark notification error:", err);
-    res.status(500).json({ message: "Failed to update notification" });
+    res.status(200).json({ message: 'FCM token updated successfully' });
+  } catch (error) {
+    console.error('Error updating FCM token:', error);
+    res.status(500).json({ message: 'Server error' });
   }
 };
 
-// Mark all notifications as read
-exports.markAllAsRead = async (req, res) => {
-  const userId = req.user.id;
-
+exports.sendNotification = async (req, res) => {
   try {
-    const result = await Notification.updateMany(
-      { user: userId, isRead: false },
-      { isRead: true, readAt: new Date() }
+    const { userId, title, body, data } = req.body;
+    if (!userId || !title || !body) {
+      return res.status(400).json({ message: 'User ID, title, and body are required' });
+    }
+    const result = await notificationService.sendToUser(userId, {
+      title,
+      body,
+      data: data || {}
+    });
+    if (!result.success) {
+      return res.status(400).json({ message: 'Failed to send notification', error: result.error });
+    }
+    res.status(200).json({
+      message: 'Notification sent successfully',
+      result
+    });
+  } catch (error) {
+    console.error('Error sending notification:', error);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+exports.getMyNotifications = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const { limit } = req.query;
+    const notifications = await notificationService.getUserNotifications(
+      userId,
+      limit ? parseInt(limit) : 50
     );
-
-    res.status(200).json({ 
-      message: "All notifications marked as read",
-      count: result.modifiedCount 
-    });
-  } catch (err) {
-    console.error("Mark all notifications error:", err);
-    res.status(500).json({ message: "Failed to update notifications" });
+    res.status(200).json({ notifications });
+  } catch (error) {
+    console.error('Error fetching notifications:', error);
+    res.status(500).json({ message: 'Server error' });
   }
 };
 
-// Delete a notification
-exports.deleteNotification = async (req, res) => {
-  const userId = req.user.id;
-  const { notificationId } = req.params;
-
+exports.getNotificationsPaginated = async (req, res) => {
   try {
-    const result = await Notification.findOneAndDelete({ 
-      _id: notificationId, 
-      user: userId 
-    });
-
-    if (!result) {
-      return res.status(404).json({ message: "Notification not found" });
-    }
-
-    res.status(200).json({ message: "Notification deleted" });
-  } catch (err) {
-    console.error("Delete notification error:", err);
-    res.status(500).json({ message: "Failed to delete notification" });
-  }
-};
-
-// Delete all notifications for a user
-exports.deleteAllNotifications = async (req, res) => {
-  const userId = req.user.id;
-
-  try {
-    // Delete all notifications for the user
-    const result = await Notification.deleteMany({ user: userId });
-
-    res.status(200).json({ 
-      message: "All notifications deleted successfully", 
-      count: result.deletedCount 
-    });
-  } catch (err) {
-    console.error("Delete all notifications error:", err);
-    res.status(500).json({ message: "Failed to delete notifications" });
-  }
-};
-
-// Get notification count (just the numbers)
-exports.getNotificationCount = async (req, res) => {
-  const userId = req.user.id;
-
-  try {
-    const totalCount = await Notification.countDocuments({ user: userId });
-    const unreadCount = await Notification.countDocuments({ 
-      user: userId, 
-      isRead: false 
-    });
-
+    const userId = req.user.id;
+    const { limit = 20, page = 1, read } = req.query;
+    const pageSize = parseInt(limit);
+    const pageNum = parseInt(page);
+    const startAt = (pageNum - 1) * pageSize;
+    let notifications = await notificationService.getUserNotifications(userId, 500);
+    if (read === 'true') notifications = notifications.filter(n => n.read === true);
+    if (read === 'false') notifications = notifications.filter(n => n.read === false);
+    notifications = notifications.sort((a, b) => b.timestamp - a.timestamp);
+    const paginated = notifications.slice(startAt, startAt + pageSize);
     res.status(200).json({
-      total: totalCount,
-      unread: unreadCount,
-      read: totalCount - unreadCount
+      notifications: paginated,
+      total: notifications.length,
+      page: pageNum,
+      pageSize
     });
-  } catch (err) {
-    console.error("Get notification count error:", err);
-    res.status(500).json({ message: "Failed to fetch notification count" });
+  } catch (error) {
+    console.error('Error fetching notifications:', error);
+    res.status(500).json({ message: 'Server error' });
   }
 };
 
-// Create notification (utility function for internal use)
-exports.createNotification = async (req, res) => {
+exports.markNotificationRead = async (req, res) => {
   try {
-    const { userId, message, senderId } = req.body;
-
-    if (!userId || !message) {
-      return res.status(400).json({ message: "User ID and message are required" });
+    const userId = req.user.id;
+    const { notificationId } = req.params;
+    if (!notificationId) {
+      return res.status(400).json({ message: 'Notification ID is required' });
     }
-
-    const notificationData = {
-      user: userId,
-      message
-    };
-
-    // Add sender if provided (for user-to-user notifications)
-    if (senderId) {
-      notificationData.sender = senderId;
+    const result = await notificationService.markNotificationRead(userId, notificationId);
+    if (!result.success) {
+      return res.status(400).json({ message: 'Failed to mark notification as read', error: result.error });
     }
-
-    const notification = new Notification(notificationData);
-    await notification.save();
-
-    // Populate sender info before returning
-    const populatedNotification = await Notification.findById(notification._id)
-      .populate('sender', 'name profilePicture');
-
-    res.status(201).json({
-      message: "Notification created successfully",
-      notification: populatedNotification
-    });
-  } catch (err) {
-    console.error("Create notification error:", err);
-    res.status(500).json({ message: "Failed to create notification" });
+    res.status(200).json({ message: 'Notification marked as read' });
+  } catch (error) {
+    console.error('Error marking notification as read:', error);
+    res.status(500).json({ message: 'Server error' });
   }
 };
 
-// Utility function for internal use
-exports.createNotificationUtil = async (userId, message, senderId = null) => {
+exports.markAllNotificationsRead = async (req, res) => {
   try {
-    const notificationData = {
-      user: userId,
-      message
-    };
+    const userId = req.user.id;
+    const notifications = await notificationService.getUserNotifications(userId, 500);
+    const unread = notifications.filter(n => !n.read);
+    const promises = unread.map(n => notificationService.markNotificationRead(userId, n.id));
+    await Promise.all(promises);
+    res.status(200).json({ message: 'All notifications marked as read' });
+  } catch (error) {
+    console.error('Error marking all notifications as read:', error);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
 
-    // Add sender if provided
-    if (senderId) {
-      notificationData.sender = senderId;
+exports.deleteNotification = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const { notificationId } = req.params;
+    if (!notificationId) {
+      return res.status(400).json({ message: 'Notification ID is required' });
     }
+    const result = await notificationService.deleteNotification(userId, notificationId);
+    if (!result.success) {
+      return res.status(400).json({ message: 'Failed to delete notification', error: result.error });
+    }
+    res.status(200).json({ message: 'Notification deleted' });
+  } catch (error) {
+    console.error('Error deleting notification:', error);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
 
-    const notification = new Notification(notificationData);
-    await notification.save();
-    return notification;
-  } catch (err) {
-    console.error("Create notification error:", err);
-    return null;
+exports.deleteAllNotifications = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const notifications = await notificationService.getUserNotifications(userId, 500);
+    const promises = notifications.map(n => notificationService.deleteNotification(userId, n.id));
+    await Promise.all(promises);
+    res.status(200).json({ message: 'All notifications deleted' });
+  } catch (error) {
+    console.error('Error deleting all notifications:', error);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+exports.getNotificationCount = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const notifications = await notificationService.getUserNotifications(userId, 500);
+    const total = notifications.length;
+    const unread = notifications.filter(n => !n.read).length;
+    const read = notifications.filter(n => n.read).length;
+    res.status(200).json({ total, unread, read });
+  } catch (error) {
+    console.error('Error getting notification count:', error);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+exports.subscribeToTopic = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const { topic } = req.body;
+    if (!topic) {
+      return res.status(400).json({ message: 'Topic name is required' });
+    }
+    const user = await User.findById(userId);
+    if (!user || !user.fcmToken) {
+      return res.status(400).json({ message: 'User has no FCM token registered' });
+    }
+    const result = await notificationService.subscribeToTopic([user.fcmToken], topic);
+    if (!result.success) {
+      return res.status(400).json({ message: 'Failed to subscribe to topic', error: result.error });
+    }
+    if (!user.subscribedTopics.includes(topic)) {
+      user.subscribedTopics.push(topic);
+      await user.save();
+    }
+    res.status(200).json({ message: 'Subscribed to topic successfully' });
+  } catch (error) {
+    console.error('Error subscribing to topic:', error);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+exports.unsubscribeFromTopic = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const { topic } = req.body;
+    if (!topic) {
+      return res.status(400).json({ message: 'Topic name is required' });
+    }
+    const user = await User.findById(userId);
+    if (!user || !user.fcmToken) {
+      return res.status(400).json({ message: 'User has no FCM token registered' });
+    }
+    const result = await notificationService.unsubscribeFromTopic([user.fcmToken], topic);
+    if (!result.success) {
+      return res.status(400).json({ message: 'Failed to unsubscribe from topic', error: result.error });
+    }
+    user.subscribedTopics = user.subscribedTopics.filter(t => t !== topic);
+    await user.save();
+    res.status(200).json({ message: 'Unsubscribed from topic successfully' });
+  } catch (error) {
+    console.error('Error unsubscribing from topic:', error);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+exports.sendTopicNotification = async (req, res) => {
+  try {
+    const { topic, title, body, data } = req.body;
+    if (!topic || !title || !body) {
+      return res.status(400).json({ message: 'Topic, title, and body are required' });
+    }
+    const result = await notificationService.sendToTopic(topic, {
+      title,
+      body,
+      data: data || {}
+    });
+    if (!result.success) {
+      return res.status(400).json({ message: 'Failed to send topic notification', error: result.error });
+    }
+    res.status(200).json({
+      message: 'Topic notification sent successfully',
+      result
+    });
+  } catch (error) {
+    console.error('Error sending topic notification:', error);
+    res.status(500).json({ message: 'Server error' });
   }
 };

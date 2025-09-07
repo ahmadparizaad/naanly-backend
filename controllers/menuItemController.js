@@ -1,7 +1,291 @@
 const { MenuItem } = require('../models/menuItemModel');
 const Order = require('../models/orderModel');
 const Rating = require('../models/ratingModel');
+const Category = require('../models/categoryModel'); // Add this import
 const mongoose = require('mongoose');
+const Restaurant = require('../models/restaurantModel'); // Add this import
+const Chef = require('../models/chefModel'); // Add this import
+
+// Toggle menu item special status
+exports.toggleMenuItemSpecial = async (req, res) => {
+  try {
+    const { chefId, menuItemId } = req.params;
+    
+    // Validate IDs
+    if (!mongoose.Types.ObjectId.isValid(chefId) || !mongoose.Types.ObjectId.isValid(menuItemId)) {
+      return res.status(400).json({ message: "Invalid ID format" });
+    }
+    
+    // Check if chef exists
+    const chef = await Chef.findById(chefId);
+    if (!chef) {
+      return res.status(404).json({ message: "Chef not found" });
+    }
+    
+    // Check if user is authorized
+    if (chef.userId && chef.userId.toString() !== req.user.id && req.user.role !== 'admin') {
+      return res.status(403).json({ message: "Not authorized to update this menu item" });
+    }
+    
+    // Find the menu item
+    const menuItem = await MenuItem.findOne({ _id: menuItemId, chefId: chefId });
+    
+    if (!menuItem) {
+      return res.status(404).json({ message: "Menu item not found or doesn't belong to this chef" });
+    }
+    
+    // Toggle the special status
+    menuItem.isSpecial = !menuItem.isSpecial;
+    await menuItem.save();
+    
+    res.status(200).json({
+      message: `Menu item ${menuItem.isSpecial ? 'marked as special' : 'removed from specials'}`,
+      menuItem: {
+        _id: menuItem._id,
+        name: menuItem.name,
+        isSpecial: menuItem.isSpecial
+      }
+    });
+  } catch (err) {
+    console.error('Error toggling menu item special status:', err);
+    res.status(500).json({ message: "Failed to update menu item", error: err.message });
+  }
+};
+
+// Update multiple menu items availability status
+exports.updateMenuItemsAvailability = async (req, res) => {
+  try {
+    const { chefId } = req.params;
+    const { menuItemIds, isAvailable } = req.body;
+    
+    // Validate input
+    if (!menuItemIds || !Array.isArray(menuItemIds) || menuItemIds.length === 0) {
+      return res.status(400).json({ message: "Menu item IDs are required and must be an array" });
+    }
+    
+    if (isAvailable === undefined || typeof isAvailable !== 'boolean') {
+      return res.status(400).json({ message: "isAvailable status is required and must be a boolean" });
+    }
+    
+    // Validate chef exists
+    if (!mongoose.Types.ObjectId.isValid(chefId)) {
+      return res.status(400).json({ message: "Invalid chef ID format" });
+    }
+    
+    const chef = await Chef.findById(chefId);
+    if (!chef) {
+      return res.status(404).json({ message: "Chef not found" });
+    }
+    
+    // Check if user is authorized (the chef or an admin)
+    if (chef.userId && chef.userId.toString() !== req.user.id && req.user.role !== 'admin') {
+      return res.status(403).json({ message: "Not authorized to update these menu items" });
+    }
+    
+    // Validate all menu items exist and belong to this chef
+    const validMenuItems = await MenuItem.find({
+      _id: { $in: menuItemIds },
+      chefId: chefId
+    });
+    
+    if (validMenuItems.length !== menuItemIds.length) {
+      return res.status(400).json({
+        message: "Some menu items do not exist or do not belong to this chef",
+        validCount: validMenuItems.length,
+        requestedCount: menuItemIds.length
+      });
+    }
+    
+    // Update all menu items
+    const updateResult = await MenuItem.updateMany(
+      { _id: { $in: menuItemIds }, chefId: chefId },
+      { $set: { isAvailable: isAvailable } }
+    );
+    
+    res.status(200).json({
+      message: `${updateResult.modifiedCount} menu items updated successfully`,
+      updated: {
+        count: updateResult.modifiedCount,
+        status: isAvailable ? 'available' : 'unavailable'
+      }
+    });
+  } catch (err) {
+    console.error('Error updating menu items availability:', err);
+    res.status(500).json({ message: "Failed to update menu items", error: err.message });
+  }
+};
+
+// Get chef menu items with advanced filtering, sorting, and pagination
+exports.getChefMenuItemsAdvanced = async (req, res) => {
+  try {
+    const { chefId } = req.params;
+    const {
+      page = 1,
+      limit = 10,
+      sortBy = 'createdAt',
+      sortOrder = 'desc',
+      search = '',
+      category = '',
+      status = '',
+      priceMin,
+      priceMax,
+      isAvailable,
+      isSpecial,
+      isVeg
+    } = req.query;
+    
+    // Validate chef exists
+    if (!mongoose.Types.ObjectId.isValid(chefId)) {
+      return res.status(400).json({ message: "Invalid chef ID format" });
+    }
+    
+    const chef = await Chef.findById(chefId);
+    if (!chef) {
+      return res.status(404).json({ message: "Chef not found" });
+    }
+    
+    // Build filter object
+    const filter = { chefId };
+    
+    if (search) {
+      filter.$or = [
+        { name: { $regex: search, $options: 'i' } },
+        { description: { $regex: search, $options: 'i' } }
+      ];
+    }
+    
+    if (category) {
+      filter.category = category;
+    }
+    
+    if (status) {
+      filter.status = status;
+    }
+    
+    if (priceMin !== undefined && priceMax !== undefined) {
+      filter.price = { $gte: Number(priceMin), $lte: Number(priceMax) };
+    } else if (priceMin !== undefined) {
+      filter.price = { $gte: Number(priceMin) };
+    } else if (priceMax !== undefined) {
+      filter.price = { $lte: Number(priceMax) };
+    }
+    
+    if (isAvailable !== undefined) {
+      filter.isAvailable = isAvailable === 'true';
+    }
+    
+    if (isSpecial !== undefined) {
+      filter.isSpecial = isSpecial === 'true';
+    }
+    
+    if (isVeg !== undefined) {
+      filter.isVeg = isVeg === 'true';
+    }
+    
+    // Create sort object
+    const sort = {};
+    sort[sortBy] = sortOrder === 'asc' ? 1 : -1;
+    
+    // Calculate pagination
+    const skip = (Number(page) - 1) * Number(limit);
+    
+    // Execute query
+    const menuItems = await MenuItem.find(filter)
+      .sort(sort)
+      .skip(skip)
+      .limit(Number(limit))
+      .lean();
+    
+    // Get total count for pagination
+    const totalItems = await MenuItem.countDocuments(filter);
+    
+    // Get item performance data
+    const itemIds = menuItems.map(item => item._id);
+    
+    // Get order counts for each item
+    const orderCounts = await Order.aggregate([
+      { $match: { 'items.menuItem': { $in: itemIds } } },
+      { $unwind: '$items' },
+      { $match: { 'items.menuItem': { $in: itemIds } } },
+      { $group: {
+          _id: '$items.menuItem',
+          orderCount: { $sum: 1 },
+          totalQuantity: { $sum: '$items.quantity' },
+          revenue: { $sum: { $multiply: ['$items.price', '$items.quantity'] } }
+        }
+      }
+    ]);
+    
+    // Create a map for quick lookup
+    const itemStatsMap = {};
+    orderCounts.forEach(item => {
+      itemStatsMap[item._id.toString()] = {
+        orderCount: item.orderCount,
+        totalQuantity: item.totalQuantity,
+        revenue: item.revenue
+      };
+    });
+    
+    // Get ratings for each menu item
+    const ratings = await Rating.aggregate([
+      { $match: { menuItemId: { $in: itemIds } } },
+      { $group: {
+          _id: '$menuItemId',
+          avgRating: { $avg: '$rating' },
+          ratingCount: { $sum: 1 }
+        }
+      }
+    ]);
+    
+    // Add to the map
+    ratings.forEach(rating => {
+      if (!itemStatsMap[rating._id.toString()]) {
+        itemStatsMap[rating._id.toString()] = {};
+      }
+      
+      itemStatsMap[rating._id.toString()].avgRating = rating.avgRating;
+      itemStatsMap[rating._id.toString()].ratingCount = rating.ratingCount;
+    });
+    
+    // Enhance menu items with performance data
+    const enhancedMenuItems = menuItems.map(item => {
+      const stats = itemStatsMap[item._id.toString()] || {
+        orderCount: 0,
+        totalQuantity: 0,
+        revenue: 0,
+        avgRating: 0,
+        ratingCount: 0
+      };
+      
+      return {
+        ...item,
+        performance: {
+          orderCount: stats.orderCount || 0,
+          totalQuantity: stats.totalQuantity || 0,
+          revenue: stats.revenue || 0,
+          avgRating: stats.avgRating || 0,
+          ratingCount: stats.ratingCount || 0
+        }
+      };
+    });
+    
+    // Get unique categories for filtering
+    const categories = await MenuItem.distinct('category', { chefId });
+    
+    res.status(200).json({
+      totalItems,
+      totalPages: Math.ceil(totalItems / Number(limit)),
+      currentPage: Number(page),
+      menuItems: enhancedMenuItems,
+      filters: {
+        categories
+      }
+    });
+  } catch (err) {
+    console.error('Error fetching chef menu items:', err);
+    res.status(500).json({ message: "Failed to fetch menu items", error: err.message });
+  }
+};
 
 // Get menu item by ID
 exports.getMenuItemById = async (req, res) => {

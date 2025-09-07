@@ -1,8 +1,8 @@
 const express = require('express');
 const router = express.Router();
-const { protect, authorizeVendor } = require('../middlewares/authMiddleware');
 const menuItemController = require('../controllers/menuItemController');
-const uploadMenuItemPhoto = require('../middlewares/uploadMenuItemPhoto');
+const { protect, authorizeVendor } = require('../middlewares/authMiddleware');
+const { uploadMenuItemPhoto } = require('../config/cloudinary'); // CORRECT PATH
 
 // Public routes
 router.get('/restaurant/:sourceId', menuItemController.getMenuItemsBySource);
@@ -20,5 +20,10 @@ router.delete('/:id', protect, authorizeVendor, menuItemController.deleteMenuIte
 router.post('/:id/photos', protect, authorizeVendor, uploadMenuItemPhoto.array('photos', 5), menuItemController.uploadMenuItemPhotos);
 router.put('/:id/description', protect, authorizeVendor, menuItemController.updateDescription);
 router.get('/:id/description/preview', protect, authorizeVendor, menuItemController.previewDescription);
+
+// Chef dashboard menu management routes
+router.get('/chef/:chefId/advanced', protect, menuItemController.getChefMenuItemsAdvanced);
+router.put('/chef/:chefId/availability', protect, authorizeVendor, menuItemController.updateMenuItemsAvailability);
+router.patch('/chef/:chefId/item/:menuItemId/special', protect, authorizeVendor, menuItemController.toggleMenuItemSpecial);
 
 module.exports = router;

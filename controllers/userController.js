@@ -1,3 +1,5 @@
+const Review = require('../models/reviewModel');
+const { admin } = require('../config/firebase');
 const redis = require('../config/redisClient');
 const twilio = require('twilio');
 const User = require('../models/userModel');
@@ -8,6 +10,58 @@ const { uploadProfilePicture } = require('../config/cloudinary');
 
 const client = twilio(process.env.TWILIO_ACCOUNT_SID, process.env.TWILIO_AUTH_TOKEN);
 const twilioPhoneNumber = process.env.TWILIO_PHONE_NUMBER;
+
+// Post a review for chef or restaurant
+exports.postReview = async (req, res) => {
+  try {
+    const { targetType, target, rating, comment } = req.body;
+    if (!targetType || !target || !rating || !comment) {
+      return res.status(400).json({ message: 'targetType, target, rating, and comment are required' });
+    }
+    if (!['Chef', 'Restaurant'].includes(targetType)) {
+      return res.status(400).json({ message: 'targetType must be Chef or Restaurant' });
+    }
+    if (rating < 1 || rating > 5) {
+      return res.status(400).json({ message: 'Rating must be between 1 and 5' });
+    }
+    const review = await Review.create({
+      reviewer: req.user.id,
+      targetType,
+      target,
+      rating,
+      comment
+    });
+    res.status(201).json({ message: 'Review submitted', review });
+  } catch (err) {
+    console.error('Post review error:', err);
+    res.status(500).json({ message: 'Failed to submit review' });
+  }
+};
+// Get reviews for a chef or restaurant
+exports.getReviews = async (req, res) => {
+  try {
+    const { targetType, target, page = 1, limit = 10 } = req.query;
+    if (!targetType || !target) {
+      return res.status(400).json({ message: 'targetType and target are required' });
+    }
+    if (!['Chef', 'Restaurant'].includes(targetType)) {
+      return res.status(400).json({ message: 'targetType must be Chef or Restaurant' });
+    }
+    const query = { targetType, target, status: 'Approved' };
+    const skip = (parseInt(page) - 1) * parseInt(limit);
+    const reviews = await Review.find(query)
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(parseInt(limit))
+      .populate('reviewer', 'name email');
+    const total = await Review.countDocuments(query);
+    res.status(200).json({ reviews, total });
+  } catch (err) {
+    console.error('Get reviews error:', err);
+    res.status(500).json({ message: 'Failed to fetch reviews' });
+  }
+};
+
 
 
 // Helper function for geocoding
@@ -85,7 +139,6 @@ exports.verifyOtp = async (req, res) => {
     user = await User.create({
       phone,
       name: "",
-      email: ""
     });
   }
 
@@ -104,6 +157,61 @@ exports.verifyOtp = async (req, res) => {
   });
 };
 
+// New function to verify Firebase token
+exports.verifyFirebaseToken = async (req, res) => {
+  try {
+    const { idToken } = req.body;
+    console.log('[verifyFirebaseToken] Received idToken:', idToken);
+    if (!idToken) {
+      console.warn('[verifyFirebaseToken] No idToken provided');
+      return res.status(400).json({ message: "Firebase ID token is required" });
+    }
+    // Verify the ID token
+    let decodedToken;
+    try {
+      decodedToken = await admin.auth().verifyIdToken(idToken);
+      console.log('[verifyFirebaseToken] Decoded token:', decodedToken);
+    } catch (verifyErr) {
+      console.error('[verifyFirebaseToken] Error decoding token:', verifyErr);
+      return res.status(401).json({ message: "Invalid or expired token" });
+    }
+    const phoneNumber = decodedToken.phone_number;
+    console.log('[verifyFirebaseToken] Extracted phoneNumber:', phoneNumber);
+    if (!phoneNumber) {
+      console.warn('[verifyFirebaseToken] Phone number not found in token');
+      return res.status(400).json({ message: "Phone number not found in token" });
+    }
+    // Find or create user
+    let user = await User.findOne({ phone: phoneNumber });
+    if (!user) {
+      console.log('[verifyFirebaseToken] No user found, creating new user for phone:', phoneNumber);
+      user = await User.create({
+        phone: phoneNumber,
+        name: "",
+        email: ""
+      });
+      console.log('[verifyFirebaseToken] New user created:', user);
+    } else {
+      console.log('[verifyFirebaseToken] Existing user found:', user);
+    }
+    // Generate JWT for our app authentication
+    const token = jwt.sign(
+      { id: user._id }, 
+      process.env.JWT_SECRET, 
+      { expiresIn: "7d" }
+    );
+    console.log('[verifyFirebaseToken] JWT generated:', token);
+    return res.status(200).json({
+      message: "Login successful",
+      token,
+      user,
+      isProfileComplete: !!(user.name && user.dietPreference && user.eatingPreference)
+    });
+  } catch (error) {
+    console.error('[verifyFirebaseToken] Error verifying Firebase token:', error);
+    res.status(401).json({ message: "Invalid or expired token" });
+  }
+};
 
 exports.updateProfile = async (req, res) => {
   const userId = req.user.id || req.body; // from JWT middleware
@@ -239,6 +347,58 @@ exports.getAddresses = async (req, res) => {
   }
 };
 
+exports.getDefaultAddress = async (req, res) => {
+  const userId = req.user.id;
+  
+  try {
+    const defaultAddress = await Address.findOne({ 
+      user: userId, 
+      isDefault: true 
+    });
+    
+    if (!defaultAddress) {
+      return res.status(404).json({ message: "No default address found" });
+    }
+    
+    res.status(200).json({ address: defaultAddress });
+  } catch (err) {
+    console.error("Get default address error:", err);
+    res.status(500).json({ message: "Failed to fetch default address" });
+  }
+};
+
+// Set an address as default
+exports.setDefaultAddress = async (req, res) => {
+  const userId = req.user.id;
+  const { addressId } = req.params;
+  
+  try {
+    // First, unset any existing default address
+    await Address.updateMany(
+      { user: userId, isDefault: true },
+      { isDefault: false }
+    );
+    
+    // Then set the specified address as default
+    const address = await Address.findOneAndUpdate(
+      { _id: addressId, user: userId },
+      { isDefault: true },
+      { new: true }
+    );
+    
+    if (!address) {
+      return res.status(404).json({ message: "Address not found or unauthorized" });
+    }
+    
+    res.status(200).json({
+      message: "Default address set successfully",
+      address
+    });
+  } catch (err) {
+    console.error("Set default address error:", err);
+    res.status(500).json({ message: "Failed to set default address" });
+  }
+};
 
 exports.editAddress = async (req, res) => {
   const userId = req.user.id;

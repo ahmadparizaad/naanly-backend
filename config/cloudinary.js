@@ -1,6 +1,6 @@
-const cloudinary = require('cloudinary').v2;
 const { CloudinaryStorage } = require('multer-storage-cloudinary');
 const multer = require('multer');
+const cloudinary = require('cloudinary').v2;
 
 cloudinary.config({
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
@@ -86,27 +86,30 @@ const cloudinaryStorage = new CloudinaryStorage({
   }
 });
 
+// Create the multer instances
+const uploadMenuItemPhoto = multer({ 
+  storage: menuItemPhotoStorage,
+  limits: { fileSize: 5000000 } // 5MB limit
+});
+
 module.exports = {
   cloudinary,
-  uploadMenuItemPhoto: multer({ 
-    storage: menuItemPhotoStorage,
-    limits: { fileSize: 5 * 1024 * 1024 } // 5MB limit
-  }),
+  uploadMenuItemPhoto,
   uploadRestaurantPhotos: multer({ 
     storage: restaurantPhotoStorage,
-    limits: { fileSize: 5 * 1024 * 1024 } // 5MB limit
+    limits: { fileSize: 5000000 } // 5MB limit
   }),
   uploadChefProfilePicture: multer({ 
     storage: chefProfileStorage,
-    limits: { fileSize: 5 * 1024 * 1024 } // 5MB limit
+    limits: { fileSize: 5000000 } // 5MB limit
   }),
   uploadChefCoverPhoto: multer({ 
     storage: chefCoverStorage,
-    limits: { fileSize: 5 * 1024 * 1024 } // 5MB limit
+    limits: { fileSize: 5000000 } // 5MB limit
   }),
   uploadMealBoxPhoto: multer({
     storage: mealBoxPhotoStorage,
-    limits: { fileSize: 5 * 1024 * 1024 }, // 5MB limit
+    limits: { fileSize: 5000000 }, // 5MB limit
     fileFilter: (req, file, cb) => {
       if (file.mimetype === 'image/jpeg' || file.mimetype === 'image/png' || file.mimetype === 'image/jpg') {
         cb(null, true);

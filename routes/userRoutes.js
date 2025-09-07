@@ -1,16 +1,18 @@
+const { postReview, getReviews } = require('../controllers/userController');
 const express = require('express');
 const { protect } = require('../middlewares/authMiddleware');
 const { 
   sendOtp,
   verifyOtp,
+  verifyFirebaseToken,
   updateProfile,
   editProfile,
   getProfile,
   getUserPreferences,
   addAddress, 
   getAddresses,
-  getDefaultAddress, // Add this
-  setDefaultAddress, // Add this
+  getDefaultAddress,
+  setDefaultAddress,
   editAddress,
   deleteAddress,
   getNanoPoints,
@@ -21,9 +23,14 @@ const {
 
 const router = express.Router();
 
-// Auth routes
+// Auth routes - Updated for Firebase
 router.post('/send-otp', sendOtp);
 router.post('/verify-otp', verifyOtp);
+router.post('/verify-firebase-token', verifyFirebaseToken);
+
+// Review routes
+router.post('/reviews', protect, postReview);
+router.get('/reviews', getReviews);
 
 // Profile routes
 router.get('/profile', protect, getProfile);

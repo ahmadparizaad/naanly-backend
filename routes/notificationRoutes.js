@@ -1,37 +1,39 @@
 const express = require('express');
-const { protect } = require('../middlewares/authMiddleware');
+const router = express.Router();
+const { protect, protectAdmin } = require('../middlewares/authMiddleware');
 const {
-  getAllNotifications,
-  getUnreadNotifications,
-  getReadNotifications,
-  markAsRead,
-  markAllAsRead,
+  updateFcmToken,
+  sendNotification,
+  getMyNotifications,
+  getNotificationsPaginated,
+  markNotificationRead,
+  markAllNotificationsRead,
   deleteNotification,
+  deleteAllNotifications,
   getNotificationCount,
-  createNotification,
-  deleteAllNotifications
+  subscribeToTopic,
+  unsubscribeFromTopic,
+  sendTopicNotification
 } = require('../controllers/notificationController');
 
-const router = express.Router();
+// FCM token management
+router.post('/fcm-token', protect, updateFcmToken);
 
-// All routes require authentication
-router.use(protect);
+// User notifications
+router.get('/', protect, getMyNotifications); // legacy simple fetch
+router.get('/paginated', protect, getNotificationsPaginated); // paginated, unread/read filtering
+router.put('/:notificationId/read', protect, markNotificationRead);
+router.put('/read-all', protect, markAllNotificationsRead);
+router.delete('/:notificationId', protect, deleteNotification);
+router.delete('/all', protect, deleteAllNotifications);
+router.get('/count', protect, getNotificationCount);
 
-// Get notifications
-router.get('/', getAllNotifications);
-router.get('/unread', getUnreadNotifications);
-router.get('/read', getReadNotifications);
-router.get('/count', getNotificationCount);
+// Topic management
+router.post('/topics/subscribe', protect, subscribeToTopic);
+router.post('/topics/unsubscribe', protect, unsubscribeFromTopic);
 
-// Mark notifications as read
-router.put('/read/:notificationId', markAsRead);
-router.put('/read-all', markAllAsRead);
-
-// Delete notification
-router.delete('/delete/:notificationId', deleteNotification);
-router.delete('/clear-all', protect, deleteAllNotifications);
-
-//admin api, wil be deleted from here
-router.post('/send',createNotification);
+// Admin routes
+router.post('/send', protectAdmin, sendNotification);
+router.post('/topics/send', protectAdmin, sendTopicNotification);
 
 module.exports = router;

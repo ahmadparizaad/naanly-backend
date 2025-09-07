@@ -39,7 +39,8 @@ const restaurantSchema = new mongoose.Schema({
   },
   filters: {
     priceRange: [Number],
-    tags: [String]
+    tags: [String],
+    specialDiets: [String]
   },
   photos: {
     type: [String],  // Array of photo URLs

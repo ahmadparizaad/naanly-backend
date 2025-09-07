@@ -7,6 +7,7 @@ const userSchema = new mongoose.Schema({
   },
   email: {
     type: String,
+    unique: true,
     sparse: true, // Allow multiple null values but enforce uniqueness when provided
     trim: true
   },
@@ -112,6 +113,15 @@ const userSchema = new mongoose.Schema({
     },
     //select: false  // Don't return password by default in queries
   },
+  status: {
+    type: String,
+    enum: ['Active', 'Inactive', 'Blocked'],
+    default: 'Active'
+  },
+  totalOrders: {
+    type: Number,
+    default: 0
+  },
   lastActive: {
     type: Date,
     default: Date.now
@@ -121,6 +131,18 @@ const userSchema = new mongoose.Schema({
     promotions: { type: Boolean, default: true },
     newItems: { type: Boolean, default: true }
   },
+  fcmToken: {
+    type: String,
+    default: null
+  },
+  fcmTokenLastUpdated: {
+    type: Date,
+    default: null
+  },
+  subscribedTopics: {
+    type: [String],
+    default: []
+  }
 }, {
   timestamps: true,
 });

@@ -27,6 +27,11 @@ const menuItemSchema = new mongoose.Schema({
     type: Number,
     required: true
   },
+  cuisine: {
+    type: String,
+    required: true,
+    default: "Indian"
+  },
   isVeg: {
     type: Boolean,
     required: true
@@ -164,6 +169,12 @@ const menuItemSchema = new mongoose.Schema({
   displayOrder: {
     type: Number,
     default: 0
+  },
+  status: {
+    type: String,
+    enum: ['Available', 'Out of Stock', 'Coming Soon'],
+    default: 'Available',
+    required: true
   }
 }, {
   timestamps: true
@@ -226,7 +237,4 @@ menuItemSchema.pre('validate', function(next) {
 menuItemSchema.set('toJSON', { virtuals: true });
 menuItemSchema.set('toObject', { virtuals: true });
 
-module.exports = {
-  menuItemSchema,
-  MenuItem: mongoose.model('MenuItem', menuItemSchema)
-};
+module.exports = mongoose.model('MenuItem', menuItemSchema);

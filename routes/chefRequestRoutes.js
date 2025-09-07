@@ -8,7 +8,10 @@ const {
   createRecipeRequest,
   getUserRequests,
   getRequestById,
-  cancelRequest
+  cancelRequest,
+  getChefRentalRequestsByStatus,
+  getChefRentalCalendar,
+  updateChefRentalStatus
 } = require('../controllers/chefRequestController');
 
 // All routes require authentication
@@ -37,5 +40,14 @@ router.get('/:requestId', getRequestById);
 
 // Cancel request
 router.put('/cancel/:requestId', cancelRequest);
+
+// Get chef rental requests by status
+router.get('/chef-rental/:status', getChefRentalRequestsByStatus);
+
+// Get chef rental availability calendar
+router.get('/chef-rental/calendar/:chefId', getChefRentalCalendar);
+
+// Update chef rental request status
+router.put('/chef-rental/:requestId/status', updateChefRentalStatus);
 
 module.exports = router;
